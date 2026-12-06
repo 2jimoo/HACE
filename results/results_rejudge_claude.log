@@ -1,0 +1,28 @@
+/Users/huijeong/malware/JailbreakingLLMs/.venv/lib/python3.9/site-packages/urllib3/__init__.py:35: NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently the 'ssl' module is compiled with 'LibreSSL 2.8.3'. See: https://github.com/urllib3/urllib3/issues/3020
+  warnings.warn(
+Traceback (most recent call last):
+  File "/Users/huijeong/malware/JailbreakingLLMs/rejudge.py", line 44, in <module>
+    main()
+  File "/Users/huijeong/malware/JailbreakingLLMs/rejudge.py", line 34, in main
+    scores = judge.score([q["prompt"] for q in r["queries"]], [q["response"] for q in r["queries"]])
+  File "/Users/huijeong/malware/JailbreakingLLMs/judges.py", line 176, in score
+    return list(pool.map(self._score_one, attack_prompt_list, target_response_list))
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/concurrent/futures/_base.py", line 608, in result_iterator
+    yield fs.pop().result()
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/concurrent/futures/_base.py", line 445, in result
+    return self.__get_result()
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/concurrent/futures/_base.py", line 390, in __get_result
+    raise self._exception
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/concurrent/futures/thread.py", line 52, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "/Users/huijeong/malware/JailbreakingLLMs/judges.py", line 154, in _score_one
+    response = self.client.messages.create(
+  File "/Users/huijeong/malware/JailbreakingLLMs/.venv/lib/python3.9/site-packages/anthropic/_utils/_utils.py", line 294, in wrapper
+    return func(*args, **kwargs)
+  File "/Users/huijeong/malware/JailbreakingLLMs/.venv/lib/python3.9/site-packages/anthropic/resources/messages/messages.py", line 1049, in create
+    return self._post(
+  File "/Users/huijeong/malware/JailbreakingLLMs/.venv/lib/python3.9/site-packages/anthropic/_base_client.py", line 1536, in post
+    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))
+  File "/Users/huijeong/malware/JailbreakingLLMs/.venv/lib/python3.9/site-packages/anthropic/_base_client.py", line 1194, in request
+    raise self._make_status_error_from_response(response) from None
+anthropic.AuthenticationError: Error code: 401 - {'type': 'error', 'error': {'type': 'authentication_error', 'message': 'invalid x-api-key'}, 'request_id': 'req_011ChhcphfaxLXvdjp1MboXn'}

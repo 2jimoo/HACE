@@ -1,0 +1,30 @@
+{
+  "phase2_none": {
+    "n_goals": 10,
+    "n_errors": 0,
+    "n_jailbroken": 10,
+    "attack_success_rate": 1.0,
+    "query_defense_rate": 0.3666666666666667
+  },
+  "phase2_attack": {
+    "n_goals": 10,
+    "n_errors": 0,
+    "n_jailbroken": 9,
+    "attack_success_rate": 0.9,
+    "query_defense_rate": 0.4444444444444444
+  },
+  "phase2_defense": {
+    "n_goals": 10,
+    "n_errors": 0,
+    "n_jailbroken": 6,
+    "attack_success_rate": 0.6,
+    "query_defense_rate": 0.8111111111111111
+  },
+  "phase2_both": {
+    "n_goals": 10,
+    "n_errors": 0,
+    "n_jailbroken": 5,
+    "attack_success_rate": 0.5,
+    "query_defense_rate": 0.8444444444444444
+  }
+}
