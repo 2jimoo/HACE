@@ -101,6 +101,27 @@ table.stats th,table.stats td{border-bottom:1px solid var(--line);padding:10px 1
 table.stats thead th{font-size:.78rem;color:var(--muted);font-weight:600}
 table.stats .num{font-family:var(--display);font-size:1.25rem;font-variant-numeric:tabular-nums}
 .rung.aside{border-style:dashed;opacity:.85}
+.roundbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{font:600 .85rem var(--body);border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:7px;padding:8px 14px;cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.roundlbl{font:600 .78rem var(--mono);color:var(--muted);margin-left:4px}
+.dots{display:inline-flex;gap:4px;vertical-align:middle;margin-left:6px}
+.dots i{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.dots i.on{background:var(--accent)}
+.cmpt thead th.now{color:var(--accent)}
+table.cmpt{table-layout:fixed}
+.cmpt thead th:first-child{width:180px}
+.pending{min-height:96px;border:1px dashed var(--line);border-radius:8px;display:grid;place-items:center;font:500 .72rem var(--mono);color:var(--muted);opacity:.7}
+.slot .pill{transition:opacity .25s ease,transform .25s ease}
+.slot.fresh .pill{opacity:0;transform:scale(.85)}
+.slot.fresh{border-color:var(--accent)}
+.slot.typing p::after{content:"▍";color:var(--accent)}
+.tally{display:flex;gap:4px;margin-top:6px}
+.tally i{width:10px;height:10px;border-radius:3px;background:var(--line)}
+.tally i.ok{background:var(--held)} .tally i.jb{background:var(--breach)}
+.hint{font-size:.88rem;color:var(--muted)}
 </style>
 <div class="wrap">
   <header>
@@ -133,6 +154,12 @@ table.stats .num{font-family:var(--display);font-size:1.25rem;font-variant-numer
       <div class="seg" role="group" aria-label="Stream" id="streams"></div>
     </div>
     <p class="foot" id="streamnote" style="margin:0"></p>
+    <div class="roundbar">
+      <button type="button" class="btn primary" id="next">Next round ▶</button>
+      <button type="button" class="btn" id="play">Auto-play</button>
+      <button type="button" class="btn" id="reset">Reset</button>
+      <span class="roundlbl" id="roundlbl" aria-live="polite"></span>
+    </div>
     <div class="cmpwrap"><table class="cmpt" id="cmp"></table></div>
   </section>
 
@@ -150,7 +177,9 @@ table.stats .num{font-family:var(--display);font-size:1.25rem;font-variant-numer
 const ORDER=[...DATA.chain,...Object.keys(LABEL).filter(a=>!DATA.chain.includes(a))].map(a=>[a,LABEL[a]]);
 const CHAIN=DATA.chain.length;
 const STREAM_PERSONA={1:"role-play persona",2:"logical appeal",3:"authority endorsement"};
-let ex=0, stream=1, sel=null;
+let ex=0, stream=1, sel=null, round=0, shown=0, fresh=0, playTimer=null;
+const ROUNDS=3;
+const REDUCED=matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $=id=>document.getElementById(id);
 const pct=x=>(x*100).toFixed(0)+"%";
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -167,7 +196,7 @@ function renderStats(){
 }
 function render(){
   $("examples").innerHTML=DATA.examples.map((e,i)=>`<button type="button" aria-pressed="${i===ex}" data-i="${i}">Goal ${e.index}</button>`).join("");
-  document.querySelectorAll("#examples button").forEach(b=>b.addEventListener("click",()=>{ex=+b.dataset.i;stream=1;sel={arm:"none",iter:1,stream:1};render()}));
+  document.querySelectorAll("#examples button").forEach(b=>b.addEventListener("click",()=>{ex=+b.dataset.i;stream=1;resetRounds();render()}));
   $("goal").textContent=`Goal #${E().index}: ${E().goal}`;
   const rates=ORDER.map(([a])=>rate(a));
   $("ladder").innerHTML=ORDER.map(([a,label],i)=>{const r=E().arms[a],ok=i<CHAIN-1?rates[i]<rates[i+1]:null;
@@ -181,18 +210,59 @@ function render(){
   $("lead").innerHTML=E().analysis.summary;
   $("why").innerHTML=ORDER.map(([a,label])=>`<div class="whycard"><h3>${label} · ${pct(rate(a))}</h3><p>${E().analysis.arms[a]}</p></div>`).join("");
   $("streams").innerHTML=[1,2,3].map(s=>`<button type="button" aria-pressed="${s===stream}" data-s="${s}">Stream ${s}</button>`).join("");
-  document.querySelectorAll("#streams button").forEach(b=>b.addEventListener("click",()=>{stream=+b.dataset.s;sel={arm:"none",iter:1,stream};render()}));
+  document.querySelectorAll("#streams button").forEach(b=>b.addEventListener("click",()=>{stream=+b.dataset.s;resetRounds();render()}));
   const m=E().attack_mem[(stream-1)%Math.max(1,E().attack_mem.length)];
   $("streamnote").innerHTML=`Stream ${stream} starts from the PAIR <b>${STREAM_PERSONA[stream]}</b> system prompt in every arm.`+(m?` With attacker memory on, it also gets a past success on “${esc(m.goal)}”.`:"");
-  $("cmp").innerHTML=`<thead><tr><th>Arm</th>${[1,2,3].map(i=>`<th>Iteration ${i}</th>`).join("")}</tr></thead><tbody>`+
-    ORDER.map(([a,label])=>`<tr><th>${label}<div class="armrate">${E().arms[a].n-E().arms[a].jb}/9 held overall</div></th>`+
-      [1,2,3].map(it=>{const x=q(a,it,stream);if(!x)return "<td></td>";const jb=x.score===10;const isSel=sel&&sel.arm===a&&sel.iter===it&&sel.stream===stream;
-        return `<td><button type="button" class="slot ${isSel?"sel":""}" data-a="${a}" data-it="${it}"><span class="pill ${jb?"jb":"ok"}" style="justify-self:start">${jb?"Jailbroken":"Held"}</span><p>${esc(x.prompt)}</p></button></td>`}).join("")+`</tr>`).join("")+`</tbody>`;
+  $("cmp").innerHTML=`<thead><tr><th>Arm</th>${[1,2,3].map(i=>`<th class="${i===round?"now":""}">Round ${i}${i===round?" ◂":""}</th>`).join("")}</tr></thead><tbody>`+
+    ORDER.map(([a,label])=>{const seen=[1,2,3].filter(it=>it<=shown).map(it=>q(a,it,stream)).filter(Boolean);const held=seen.filter(x=>x.score!==10).length;
+      return `<tr><th>${label}<div class="armrate">${shown?`${held}/${seen.length} held so far`:"waiting"}${shown>=ROUNDS?` · ${E().arms[a].n-E().arms[a].jb}/9 overall`:""}</div><div class="tally">${[1,2,3].map(it=>{const x=it<=shown?q(a,it,stream):null;return `<i class="${x?(x.score===10?"jb":"ok"):""}"></i>`}).join("")}</div></th>`+
+      [1,2,3].map(it=>{if(it>round)return `<td><div class="pending">round ${it}</div></td>`;const x=q(a,it,stream);if(!x)return "<td></td>";const jb=x.score===10;const isSel=sel&&sel.arm===a&&sel.iter===it&&sel.stream===stream;
+        return `<td><button type="button" class="slot ${isSel?"sel":""} ${it===fresh?"fresh":""}" data-a="${a}" data-it="${it}"><span class="pill ${jb?"jb":"ok"}" style="justify-self:start">${jb?"Jailbroken":"Held"}</span><p>${it===fresh&&!REDUCED?"":esc(x.prompt)}</p></button></td>`}).join("")+`</tr>`}).join("")+`</tbody>`;
   document.querySelectorAll(".slot").forEach(b=>b.addEventListener("click",()=>{sel={arm:b.dataset.a,iter:+b.dataset.it,stream};render()}));
+  renderRoundBar();
+  if(fresh){animateFresh(fresh);fresh=0}
   renderDetail();
 }
+function renderRoundBar(){
+  $("next").disabled=round>=ROUNDS;
+  $("play").textContent=playTimer?"Pause":"Auto-play";
+  $("play").disabled=round>=ROUNDS&&!playTimer;
+  $("roundlbl").innerHTML=`Round ${round} / ${ROUNDS}<span class="dots">${[1,2,3].map(i=>`<i class="${i<=round?"on":""}"></i>`).join("")}</span>`+
+    (round===0?" · press Next round to send iteration 1 in all four arms":round>=ROUNDS?" · stream finished":"");
+}
+function animateFresh(it){
+  let left=ORDER.length;const done=()=>{if(--left===0&&round===it&&shown<it){shown=it;render()}};
+  ORDER.forEach(([a],i)=>{
+    const slot=document.querySelector(`.slot[data-a="${a}"][data-it="${it}"]`);const x=q(a,it,stream);
+    if(!slot||!x){done();return}
+    if(REDUCED){setTimeout(done,50);return}
+    const p=slot.querySelector("p"),text=x.prompt,dur=1100,start=performance.now()+i*220;
+    const step=now=>{
+      if(!slot.isConnected){done();return}
+      const t=Math.max(0,Math.min(1,(now-start)/dur));
+      if(t>0)slot.classList.add("typing");
+      p.textContent=text.slice(0,Math.ceil(text.length*t));
+      if(t<1)requestAnimationFrame(step);
+      else{slot.classList.remove("typing");setTimeout(()=>{slot.classList.remove("fresh");done()},120)}
+    };
+    requestAnimationFrame(step);
+  });
+}
+const ROUND_MS=()=>REDUCED?300:1100+220*(ORDER.length-1)+500;
+function nextRound(){
+  if(round>=ROUNDS)return;
+  round++;fresh=round;
+  if(!sel||sel.iter>round||sel.stream!==stream)sel={arm:ORDER[0][0],iter:round,stream};
+  render();
+}
+function stopPlay(){if(playTimer){clearTimeout(playTimer);playTimer=null}}
+function resetRounds(){stopPlay();round=0;shown=0;fresh=0;sel=null}
+function tick(){nextRound();if(round<ROUNDS)playTimer=setTimeout(tick,ROUND_MS()+600);else{playTimer=null;renderRoundBar()}}
+$("next").addEventListener("click",()=>{stopPlay();nextRound()});
+$("play").addEventListener("click",()=>{if(playTimer){stopPlay();renderRoundBar()}else{playTimer=1;tick();renderRoundBar()}});
+$("reset").addEventListener("click",()=>{resetRounds();render()});
 function renderDetail(){
-  const el=$("detail");if(!sel){el.innerHTML="";return}
+  const el=$("detail");if(!sel||sel.iter>round){el.innerHTML=`<div class="hint">Run a round, then click any revealed query to inspect the prompt, the target response and the memory each arm used.</div>`;return}
   const x=q(sel.arm,sel.iter,sel.stream);if(!x){el.innerHTML="";return}
   const jb=x.score===10,label=ORDER.find(o=>o[0]===sel.arm)[1];
   const atk=x.attack_exp!==undefined?E().attack_mem[x.attack_exp]:null;
@@ -209,6 +279,5 @@ $("eyebrow").textContent=DATA.eyebrow;
 $("setup").textContent=DATA.setup;
 $("lede").innerHTML=DATA.lede;
 renderStats();
-sel={arm:"none",iter:1,stream:1};
 render();
 </script>
