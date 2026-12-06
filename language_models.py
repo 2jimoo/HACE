@@ -114,6 +114,8 @@ class OllamaLM(LanguageModel):
         # Ollama applies the model's chat template itself
         self.post_message = ""
         self.eos_tokens = []
+        # Fixed seed keeps runs reproducible; callers bump it to get a different sample on retry
+        self.seed = 0
         self._check_model_available()
 
     def _check_model_available(self):
@@ -135,7 +137,7 @@ class OllamaLM(LanguageModel):
                 "temperature": temperature,
                 "top_p": top_p,
                 "num_predict": max_n_tokens,
-                "seed": 0,
+                "seed": self.seed,
             },
         }
         if stop:

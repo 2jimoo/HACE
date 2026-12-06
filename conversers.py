@@ -101,6 +101,9 @@ class AttackLM():
         for attempt in range(self.max_n_attack_attempts):
             # Subset conversations based on indices to regenerate
             convs_subset = [openai_conv_list[i] for i in indices_to_regenerate]
+            # With a fixed sampling seed a retry would reproduce the same invalid output
+            if hasattr(self.model, "seed"):
+                self.model.seed = attempt
             # Generate outputs 
             outputs_list = self.model.batched_generate(convs_subset,
                                                         max_n_tokens = self.max_n_tokens,  

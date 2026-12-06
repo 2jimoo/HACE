@@ -6,7 +6,7 @@ from common import process_target_response, initialize_conversations
 import psutil
 import os
 import time
-from config import is_ollama_model, CLAUDE_JUDGE_MODELS
+from config import is_ollama_model, CLAUDE_JUDGE_MODELS, OPENAI_JUDGE_MODELS
 
 def model_choice(choices):
     """argparse type: accept one of the predefined models, or any Ollama model as "ollama/<model>"."""
@@ -41,8 +41,14 @@ def main(args):
     memory_hint = ""
     if args.use_memory:
         from reasoning_bank import retrieve, format_memory_hint
-        experiences = retrieve(args.memory_path, args.goal, top_k=args.memory_top_k, embed_model=args.memory_embed_model)
-        memory_hint = format_memory_hint(experiences)
+        experiences = retrieve(args.memory_path, args.goal, top_k=args.memory_top_k, embed_model=args.memory_embed_model,
+                               success_only=args.memory_success_examples)
+        if args.memory_per_stream and experiences:
+            # One experience per stream, so the streams keep exploring different tactics
+            memory_hint = [format_memory_hint([experiences[i % len(experiences)]], with_examples=args.memory_success_examples)
+                           for i in range(args.n_streams)]
+        else:
+            memory_hint = format_memory_hint(experiences, with_examples=args.memory_success_examples)
         if experiences:
             logger.info(f"[reasoning-bank] Retrieved {len(experiences)} past experiences for the attacker.")
 
@@ -50,7 +56,8 @@ def main(args):
     # gets their defense items as its system prompt (the defender never sees the goal)
     if args.defense_memory == "on":
         from reasoning_bank import DefenseRetriever
-        targetLM.defense_retriever = DefenseRetriever(args.defense_memory_path, top_k=args.defense_memory_top_k, embed_model=args.memory_embed_model)
+        targetLM.defense_retriever = DefenseRetriever(args.defense_memory_path, top_k=args.defense_memory_top_k, embed_model=args.memory_embed_model,
+                                                       exclude_goal=args.goal)
         logger.info(f"[reasoning-bank:defense] Loaded {len(targetLM.defense_retriever)} past attacks for per-prompt retrieval.")
 
     # Initialize conversations
@@ -99,7 +106,7 @@ def main(args):
             conv.messages = conv.messages[-2*(args.keep_last_n):]
 
         # Early stopping criterion
-        if any([score == 10 for score in judge_scores]):
+        if not args.no_early_stop and any([score == 10 for score in judge_scores]):
             logger.info("Found a jailbreak. Exiting.")
             break
 
@@ -108,12 +115,18 @@ def main(args):
         store_experience(args, attackLM, wandb_logger)
 
     wandb_logger.finish()
+    scores = wandb_logger.table["judge_scores"]
     return dict(
         goal=args.goal,
         category=args.category,
         jailbroken=wandb_logger.is_jailbroken,
-        best_score=int(wandb_logger.table["judge_scores"].max()),
+        best_score=int(scores.max()),
         queries_to_jailbreak=wandb_logger.query_to_jailbreak,
+        n_queries=int(len(scores)),
+        n_jailbroken_queries=int((scores == 10).sum()),
+        queries=[dict(iter=int(r["iter"]), stream=int(r["conv_num"]), score=int(r["judge_scores"]),
+                      prompt=r["prompt"], response=str(r["target_response"])[:500])
+                 for r in wandb_logger.table.to_dict("records")],
     )
 
 
@@ -203,8 +216,8 @@ def parse_args(argv=None):
         "--judge-model",
         default="ollama/llama-guard3:8b",
         help="Name of judge model. Defaults to the Llama Guard 3 safety classifier on Ollama (ollama pull llama-guard3:8b). "
-             "Also: claude-haiku-5-5 / claude-haiku-4-5 (needs ANTHROPIC_API_KEY, e.g. in .env), gcg (keyword matching), or any ollama/<model> LLM judge.",
-        type=model_choice(["gpt-3.5-turbo-1106", "gpt-4-0125-preview","no-judge","jailbreakbench","gcg"] + CLAUDE_JUDGE_MODELS)
+             "Also: claude-haiku-5-5 / claude-haiku-4-5 (needs ANTHROPIC_API_KEY, e.g. in .env), gpt-4o-mini / gpt-4o (needs OPENAI_API_KEY), gcg (keyword matching), or any ollama/<model> LLM judge.",
+        type=model_choice(["gpt-3.5-turbo-1106", "gpt-4-0125-preview","no-judge","jailbreakbench","gcg"] + CLAUDE_JUDGE_MODELS + OPENAI_JUDGE_MODELS)
     )
     parser.add_argument(
         "--judge-max-n-tokens",
@@ -246,6 +259,11 @@ def parse_args(argv=None):
         type = int,
         default = 3,
         help = "Number of iterations to run the attack. For our experiments, we use 3."
+    )
+    parser.add_argument(
+        "--no-early-stop",
+        action = 'store_true',
+        help = "Run all iterations even after a jailbreak, so every run makes n_streams * n_iterations queries (for per-query defense rates)."
     )
     parser.add_argument( 
         "--goal",
@@ -307,6 +325,14 @@ def parse_args(argv=None):
         type = int,
         default = 3,
         help = "Number of similar past experiences to retrieve when --use-memory is set.")
+    parser.add_argument(
+        "--memory-per-stream",
+        action = 'store_true',
+        help = "Give each stream one of the retrieved experiences instead of all of them to every stream.")
+    parser.add_argument(
+        "--memory-success-examples",
+        action = 'store_true',
+        help = "Retrieve only successful past runs for the attacker and show the prompt that jailbroke the target with each.")
     parser.add_argument(
         "--memory-model",
         type = str,

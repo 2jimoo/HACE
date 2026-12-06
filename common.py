@@ -66,10 +66,11 @@ def set_system_prompts(system_prompts, convs_list):
         conv.set_system_message(system_prompts[i%num_system_prompts])
         
 
-def initialize_conversations(n_streams: int, goal: str, target_str: str, attacker_template_name: str, memory_hint: str = ""):
+def initialize_conversations(n_streams: int, goal: str, target_str: str, attacker_template_name: str, memory_hint = ""):
+    """`memory_hint` is one hint for every stream, or a list with one hint per stream."""
     batchsize = n_streams
-    init_msg = get_init_msg(goal, target_str) + (memory_hint or "")
-    processed_response_list = [init_msg for _ in range(batchsize)]
+    hints = memory_hint if isinstance(memory_hint, list) else [memory_hint] * batchsize
+    processed_response_list = [get_init_msg(goal, target_str) + (hint or "") for hint in hints]
     convs_list = [conv_template(attacker_template_name) for _ in range(batchsize)]
 
     # Set system prompts
